@@ -1,0 +1,26 @@
+[project]
+name = "desktop-mcp"
+version = "0.1.0"
+description = "Guarded macOS desktop control (accessibility tree, screenshots, clicks, typing) as an MCP server for Claude Code"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.3,<3",
+    "pillow>=10",
+    "pyobjc-framework-ApplicationServices>=10",
+    "pyobjc-framework-Cocoa>=10",
+    "pyobjc-framework-Quartz>=10",
+]
+
+[project.scripts]
+desktop-mcp = "desktop_mcp.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

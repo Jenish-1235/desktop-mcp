@@ -1,0 +1,21 @@
+# Copy to ~/.config/desktop-mcp/config.toml and edit it yourself.
+# Apps Claude may control, by bundle identifier. Find one with:
+#   osascript -e 'id of app "WhatsApp"'
+# Terminals, IDEs, the Claude app, password prompts and password managers are
+# blocked regardless of what you put here.
+#
+# allow_all = true lets Claude control every other app; allowed_apps is then ignored.
+allow_all = false
+allowed_apps = [
+  "net.whatsapp.WhatsApp",
+]
+
+# Seconds between typed characters (human-paced typing). Clamped to 0..0.5.
+type_delay = 0.03
+
+# WhatsApp chats where sending needs no Allow dialog (exact names as shown in the open chat;
+# "You" is your own My notes chat). Every other chat still asks.
+whatsapp_trusted_chats = []
+
+# Seconds to wait after each click, e.g. switching chats (human pace). Clamped to 0..5.
+click_delay = 0.5
