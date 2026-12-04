@@ -83,15 +83,32 @@ def frontmost_bundle_id() -> str | None:
 
 
 def activate(bundle_id: str, timeout: float = 3.0) -> bool:
-    """Launch or bring the app forward; True once it is frontmost."""
-    subprocess.run(["open", "-b", bundle_id], check=False, capture_output=True)
+    """Launch or bring the app forward; True once it is frontmost. macOS can ignore a single
+    activation request (focus-stealing protection), so escalate: LaunchServices, then
+    NSRunningApplication, then AppleScript's `activate`."""
+
+    def native() -> None:
+        for app in NSRunningApplication.runningApplicationsWithBundleIdentifier_(bundle_id):
+            app.unhide()
+            app.activateWithOptions_(1 | 2)  # all windows | ignoring other apps (pre-14 flag; harmless)
+
+    def applescript() -> None:
+        subprocess.run(["osascript", "-e", f'tell application id "{bundle_id}" to activate'],
+                       check=False, capture_output=True, timeout=10)
+
+    attempts = [lambda: subprocess.run(["open", "-b", bundle_id], check=False, capture_output=True),
+                native, applescript]
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if frontmost_bundle_id() == bundle_id:
-            time.sleep(0.15)  # let the window settle before input
-            return True
-        time.sleep(0.1)
-    return False
+    step_wait = max(timeout / len(attempts), 1.0)
+    for attempt in attempts:
+        attempt()
+        until = min(deadline, time.monotonic() + step_wait)
+        while time.monotonic() < until:
+            if frontmost_bundle_id() == bundle_id:
+                time.sleep(0.15)  # let the window settle before input
+                return True
+            time.sleep(0.1)
+    return frontmost_bundle_id() == bundle_id
 
 
 def windowed_apps() -> list[dict[str, Any]]:
@@ -279,12 +296,93 @@ def walk_tree(pid: int, max_nodes: int = 300, max_depth: int = 30) -> list[Node]
 
 
 TEXT_ROLES = {"AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"}
+TEXT_SUBROLES = {"AXSearchField", "AXSecureTextField"}
+
+
+def focused_element(pid: int) -> Any:
+    return ax_attr(AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+
+
+def element_role(el: Any) -> str:
+    return ax_attr(el, "AXRole") or ""
+
+
+def element_subrole(el: Any) -> str:
+    return ax_attr(el, "AXSubrole") or ""
 
 
 def focused_text_field(pid: int) -> Any:
-    """The app's focused element if it is a text input, else None."""
-    el = ax_attr(AXUIElementCreateApplication(pid), "AXFocusedUIElement")
-    return el if el is not None and ax_attr(el, "AXRole") in TEXT_ROLES else None
+    """The app's focused element if it is a text input, else None. WhatsApp's search box is an
+    AXStaticText with subrole AXSearchField, so subroles count too. Secure (password) fields are
+    never returned: Claude must not type into them."""
+    el = focused_element(pid)
+    if el is None or element_subrole(el) == "AXSecureTextField":
+        return None
+    if element_role(el) in TEXT_ROLES or element_subrole(el) in TEXT_SUBROLES:
+        return el
+    return None
+
+
+def screen_locked() -> bool:
+    info = Quartz.CGSessionCopyCurrentDictionary() or {}
+    return bool(info.get("CGSSessionScreenIsLocked", False)) or not info.get("kCGSSessionOnConsoleKey", True)
+
+
+def menu_item(pid: int, path: list[str]) -> Any:
+    """Enabled menu-bar item at `path` (titles compared without direction marks), else None."""
+    bar = ax_attr(AXUIElementCreateApplication(pid), "AXMenuBar")
+    current = bar
+    for depth, title in enumerate(path):
+        want = normalize_name(title)
+        found = None
+        stack = list(ax_attr(current, "AXChildren") or [])
+        while stack:
+            el = stack.pop(0)
+            role = element_role(el)
+            if role == "AXMenu":  # titles live on the menu's items
+                stack[:0] = list(ax_attr(el, "AXChildren") or [])
+                continue
+            if role in ("AXMenuBarItem", "AXMenuItem") and normalize_name(ax_attr(el, "AXTitle") or "") == want:
+                found = el
+                break
+        if found is None:
+            return None
+        current = found
+    return current if ax_attr(current, "AXEnabled") is not False else None
+
+
+# ---------------------------------------------------------------- clipboard
+
+
+def pasteboard_snapshot() -> list[dict[str, Any]]:
+    from AppKit import NSPasteboard
+
+    pb = NSPasteboard.generalPasteboard()
+    return [{t: it.dataForType_(t) for t in it.types()} for it in (pb.pasteboardItems() or [])]
+
+
+def pasteboard_restore(snapshot: list[dict[str, Any]]) -> None:
+    from AppKit import NSPasteboard, NSPasteboardItem
+
+    pb = NSPasteboard.generalPasteboard()
+    pb.clearContents()
+    items = []
+    for kinds in snapshot:
+        item = NSPasteboardItem.alloc().init()
+        for kind, data in kinds.items():
+            if data is not None:
+                item.setData_forType_(data, kind)
+        items.append(item)
+    if items:
+        pb.writeObjects_(items)
+
+
+def pasteboard_set_file(path: str) -> None:
+    from AppKit import NSURL, NSPasteboard
+
+    pb = NSPasteboard.generalPasteboard()
+    pb.clearContents()
+    pb.writeObjects_([NSURL.fileURLWithPath_(path)])
 
 
 def field_text(el: Any) -> str:

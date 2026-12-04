@@ -91,3 +91,21 @@ def test_risky_labels(label):
 @pytest.mark.parametrize("label", ["", None, "Search", "Sam", "Message", "Sender name", "Settings"])
 def test_safe_labels(label):
     assert not guard.is_risky(label)
+
+
+@pytest.mark.parametrize(
+    "role, label, risky",
+    [
+        ("AXButton", "Send", True),
+        ("AXMenuItem", "Delete chat", True),
+        ("AXButton", "‎Start voice call with Sam Lee '28", True),
+        # chat rows: only the name counts, not the preview that mentions a call
+        ("AXButton", "Sam Lee '28 | ‎Voice call , ‎No answer, 7:03 PM | Double tap to open chat", False),
+        ("AXStaticText", "Your message, call me, 8:00 PM", False),  # message bubbles aren't controls
+        ("AXGroup", "Send", False),
+        ("", "Send", True),  # unknown role: cautious
+        ("AXButton", "x" * 70 + " send", False),  # long names are content, not a control name
+    ],
+)
+def test_risky_control(role, label, risky):
+    assert guard.is_risky_control(role, label) is risky

@@ -1,0 +1,11 @@
+# Tests use a fake macOS layer (tests/fakemac.py), so they run on GitLab's Linux runners.
+test:
+  image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+  variables:
+    UV_CACHE_DIR: .uv-cache
+  cache:
+    key: uv
+    paths: [.uv-cache]
+  script:
+    - uv sync --locked
+    - uv run pytest -q

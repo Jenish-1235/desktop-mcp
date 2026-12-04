@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      # Tests run against a fake macOS layer (tests/fakemac.py), so they pass on Linux too.
+      - run: uv run pytest -q
+      - name: Server imports and lists its tools (macOS only, real pyobjc)
+        if: runner.os == 'macOS'
+        run: uv run python -c "import asyncio; from desktop_mcp import server; print(len(asyncio.run(server.mcp.list_tools())), 'tools')"

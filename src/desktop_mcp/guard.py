@@ -164,6 +164,24 @@ def is_risky(label: str | None) -> bool:
     return bool(label and RISKY_LABEL.search(label))
 
 
+# Roles a person actually activates. Static text, groups and message bubbles are excluded, so a
+# chat preview that merely mentions "call" or "send" no longer triggers a dialog.
+CONTROL_ROLES = frozenset(
+    {"AXButton", "AXMenuItem", "AXMenuButton", "AXLink", "AXPopUpButton", "AXCheckBox",
+     "AXRadioButton", "AXMenuBarItem", ""}  # "" = unknown role: stay cautious
+)
+MAX_CONTROL_NAME = 60
+
+
+def is_risky_control(role: str | None, label: str | None) -> bool:
+    """Risky only when a real control's own name (the part before ' | ', which is usually a
+    preview or a hint) reads like send/delete/pay/... ."""
+    if not label or (role or "") not in CONTROL_ROLES:
+        return False
+    name = normalize_name(label).split(" | ")[0]
+    return len(name) <= MAX_CONTROL_NAME and is_risky(name)
+
+
 def confirm(message: str, timeout: int = 60) -> bool:
     """Ask the user with a native macOS dialog. Default button is Deny; timing out denies."""
     script = [

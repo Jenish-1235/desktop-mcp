@@ -7,13 +7,15 @@ requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.3,<3",
     "pillow>=10",
-    "pyobjc-framework-ApplicationServices>=10",
-    "pyobjc-framework-Cocoa>=10",
-    "pyobjc-framework-Quartz>=10",
+    # macOS-only; the markers let the test suite install and run on Linux CI with a fake macOS layer
+    "pyobjc-framework-ApplicationServices>=10; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=10; sys_platform == 'darwin'",
 ]
 
 [project.scripts]
 desktop-mcp = "desktop_mcp.server:main"
+desktop-mcp-cli = "desktop_mcp.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

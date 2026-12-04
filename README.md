@@ -21,7 +21,9 @@ through the WhatsApp desktop app.
 | Draft protection | `type_text` refuses to type into a field that already has text, unless `clear_existing=True`. Before sending it reads the field back and refuses on any mismatch. |
 | Focus watch | While typing, it checks after every character that the same field still has focus, and stops at once if not. |
 | Human pacing | Randomised per-key timing (longer after spaces/punctuation, occasional pauses) and a delay after every click. |
-| One at a time | A lock serialises all actions, including while a dialog is open. |
+| One at a time | A lock serialises all actions across threads **and processes** (several Claude sessions or a scheduled job), including while a dialog is open. |
+| Environment checks | Refuses input when the screen is locked, the window is minimised, the app won't come forward, or WhatsApp is logged out; warns on "Syncing paused". |
+| Apple menu | Off limits to `menu_item` (log out, restart, shut down). Secure (password) fields are never typed into. |
 | Audit log | Every action goes to `~/.local/state/desktop-mcp/actions.jsonl`. |
 | Window-only screenshots | Captures the target app's window, never the whole screen. |
 
@@ -81,17 +83,43 @@ See [`config.example.toml`](config.example.toml):
 
 ## Tools
 
-`check_setup`, `list_apps`, `open_app`, `ui_tree`, `screenshot`, `click_element`, `click`,
-`type_text`, `press_key`, `scroll`.
+**General:** `check_setup`, `list_apps`, `open_app`, `ui_tree`, `screenshot`, `click_element`,
+`click`, `type_text` (newlines become Shift+Return), `press_key`, `menu_item`, `scroll`.
 
 Prefer `ui_tree` + `click_element`: element refs are exact and cost far fewer tokens than
 images. Use `screenshot` + `click` for apps with poor accessibility support.
+
+**WhatsApp:** each tool runs a whole verified workflow.
+
+| Tool | What it does |
+|---|---|
+| `whatsapp_open_chat` | Opens a chat from the list, or via search when it isn't visible. Exact names win; a unique prefix works; ambiguity is reported, never guessed. |
+| `whatsapp_send` | Open chat → draft check → focus-watched typing → exact-match check → approval → send → confirms the message appeared. |
+| `whatsapp_read_chat` | Last N messages as `[time] sender: text` (replies and forwards marked). |
+| `whatsapp_reply_last` / `whatsapp_react_last` | Reply to, or react to, the last message (via WhatsApp's Chat menu). |
+| `whatsapp_send_file` | Pastes a file to open WhatsApp's preview, adds a caption, sends; cancels the preview on any failure; your clipboard is restored. |
+
+## Scheduled messages (CLI)
+
+```sh
+uv run desktop-mcp-cli send --chat "Alex Kim" --text "Good morning!"          # now, unattended
+uv run desktop-mcp-cli schedule add --chat "Alex Kim" --text "Good morning!" --at 08:00 --days mon-fri
+uv run desktop-mcp-cli schedule list
+uv run desktop-mcp-cli schedule remove <id>
+```
+
+Jobs are launchd agents in `~/Library/LaunchAgents/dev.desktop-mcp.send.*.plist`. They only send
+to chats in `whatsapp_trusted_chats` and never open a dialog (nobody is there to answer). The Mac
+must be awake and unlocked, and the venv's Python needs Accessibility permission, because it runs
+outside your terminal.
 
 ## Limits & known gaps
 
 - Coordinates assume the window doesn't move between `screenshot` and `click` (it checks the window id, not position).
 - Keycodes are ANSI US layout; `type_text` uses Unicode events so typing works on any layout.
-- Risky-click detection is label based. Unlabelled icon buttons won't trigger a dialog unless they're activated with Return.
+- Risky-click detection is label based and only applies to real controls (buttons, menu items, links) whose own name reads like send/delete/pay/... . Unlabelled icon buttons won't trigger a dialog unless they're activated with Return.
+- WhatsApp support is built against WhatsApp 2.26 for macOS; a UI redesign can break `wa_parse.py`. Replies and reactions target the last message only.
+- In WhatsApp, Escape closes the open chat (the tools press it at most once, and only to close a picker).
 - Trusted chats match by name, so a group renamed to a trusted name would also count.
 - Claude Code's Bash tool can still run arbitrary `osascript`/`cliclick`; the deny rules above close the obvious path.
 - Web apps installed as Chrome apps (e.g. YouTube Music) are owned by Chrome; for websites, the Claude in Chrome extension is the better tool.
@@ -102,6 +130,10 @@ images. Use `screenshot` + `click` for apps with poor accessibility support.
 ```sh
 uv run pytest
 ```
+
+`tests/fakemac.py` simulates the macOS accessibility layer and a WhatsApp window (chat list,
+search, drafts, focus loss, previews, reaction picker), so the full tool logic is tested without
+a Mac. CI runs on Linux and macOS (GitHub Actions) and Linux (GitLab CI).
 
 ## License
 
