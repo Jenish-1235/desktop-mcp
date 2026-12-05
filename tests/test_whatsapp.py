@@ -130,3 +130,11 @@ def test_send_file_denied_cancels_preview(wa, tmp_path):
 def test_send_file_missing(wa):
     with pytest.raises(GuardError, match="No such file"):
         whatsapp.send_file("Alex Kim", "/nope/missing.png")
+
+
+def test_own_chat_by_header_name(wa):
+    # The row reads "My notes (You)"; the header and the trusted list say "You".
+    wa.s.drafts["My notes (You)"] = "half typed"
+    out = whatsapp.open_chat("You")
+    assert "Opened chat 'You'" in out and "'half typed'" in out
+    assert wa.s.open_chat == "My notes (You)"

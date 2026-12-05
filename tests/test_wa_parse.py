@@ -51,3 +51,25 @@ def test_pick_chat_rules():
     assert match is None and cands == ["Sam Lee", "Sam Roy"]
     match, cands = pick_chat(rows, "Kim")
     assert match is None and cands == ["Alex Kim"]  # contains-only matches are suggested, never opened
+
+
+def test_voice_message():
+    m = parse_message("Voice message from Alex Kim, Duration: 4 seconds, 4 December at 10:54 PM, Listened")
+    assert (m.sender, m.text, m.time) == ("Alex Kim", "[voice message, 4 seconds]", "4 December at 10:54 PM")
+
+
+def test_long_label_is_parsed_whole():
+    text = "word " * 40
+    m = parse_message(f"Your message, {text.strip()}, 8:27 PM, Sent to Family, Read")
+    assert m.text == text.strip()
+
+
+def test_pick_own_chat_by_you():
+    rows = [("My notes (You)", "a"), ("Youssef", "b")]
+    match, _ = pick_chat(rows, "You")
+    assert match.name == "My notes (You)"
+
+
+def test_own_photo_with_caption():
+    m = parse_message("Your photo, look at this, 11:36 AM, Sent to Family")
+    assert (m.sender, m.text, m.time) == ("You", "[photo] look at this", "11:36 AM")

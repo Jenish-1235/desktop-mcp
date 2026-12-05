@@ -6,6 +6,7 @@ No policy lives here; server.py calls guard.py before anything in this module th
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -73,8 +74,27 @@ def frontmost_pid() -> int | None:
         err, pid = AXUIElementGetPid(app_el, None)
         if err == AX_OK:
             return int(pid)
+    # The system-wide query can fail (kAXErrorCannotComplete), and NSWorkspace goes stale in a
+    # long-running process without a run loop. LaunchServices' `lsappinfo` is always current.
+    pid = _lsappinfo_front_pid()
+    if pid is not None:
+        return pid
     app = NSWorkspace.sharedWorkspace().frontmostApplication()
     return int(app.processIdentifier()) if app else None
+
+
+def _lsappinfo_front_pid() -> int | None:
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True,
+                             timeout=2).stdout.strip()
+        if not asn or asn == "[ NULL ]":
+            return None
+        out = subprocess.run(["lsappinfo", "info", "-only", "pid", asn], capture_output=True,
+                             text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r'"?pid"?\s*=\s*(\d+)', out)
+    return int(m.group(1)) if m else None
 
 
 def frontmost_bundle_id() -> str | None:
@@ -82,7 +102,7 @@ def frontmost_bundle_id() -> str | None:
     return bundle_id_for_pid(pid) if pid is not None else None
 
 
-def activate(bundle_id: str, timeout: float = 3.0) -> bool:
+def activate(bundle_id: str, timeout: float = 6.0) -> bool:
     """Launch or bring the app forward; True once it is frontmost. macOS can ignore a single
     activation request (focus-stealing protection), so escalate: LaunchServices, then
     NSRunningApplication, then AppleScript's `activate`."""
@@ -108,7 +128,14 @@ def activate(bundle_id: str, timeout: float = 3.0) -> bool:
                 time.sleep(0.15)  # let the window settle before input
                 return True
             time.sleep(0.1)
-    return frontmost_bundle_id() == bundle_id
+    # The last request (AppleScript) can land just after the deadline; give it a moment.
+    grace = time.monotonic() + 1.5
+    while time.monotonic() < grace:
+        if frontmost_bundle_id() == bundle_id:
+            time.sleep(0.15)
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def windowed_apps() -> list[dict[str, Any]]:
@@ -212,7 +239,8 @@ def ax_frame(el: Any) -> tuple[float, float, float, float] | None:
     return (float(p.x), float(p.y), float(s.width), float(s.height))
 
 
-def _text(v: Any, limit: int = 80) -> str | None:
+def _text(v: Any, limit: int = 4000) -> str | None:
+    # Keep labels whole: parsing and send verification need the full text. ui_tree shortens for display.
     if v is None:
         return None
     if not isinstance(v, str):

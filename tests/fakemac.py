@@ -47,7 +47,7 @@ class El:
 
 @dataclass
 class State:
-    chats: list[str] = field(default_factory=lambda: ["Alex Kim", "Sam Lee '28", "Family", "Jordan Park"])
+    chats: list[str] = field(default_factory=lambda: ["Alex Kim", "Sam Lee '28", "Family", "Jordan Park", "My notes (You)"])
     visible: int = 3  # how many chats show in the list without searching
     open_chat: str | None = None
     drafts: dict[str, str] = field(default_factory=dict)
@@ -160,8 +160,8 @@ class FakeMac:
             add(8, role, self._row_label(name), self.el("row", name))
         if s.open_chat:
             chat = s.open_chat
-            add(6, "AXButton", chat)
-            add(7, "AXGroup", f"‎Messages in chat with ‎{chat}")
+            add(6, "AXButton", _header(chat))
+            add(7, "AXGroup", f"‎Messages in chat with ‎{_header(chat)}")
             for label in s.messages.get(chat, []):
                 add(8, "AXStaticText", label, self.el("msg", label))
             if s.preview:
@@ -177,8 +177,9 @@ class FakeMac:
         return out[:max_nodes]
 
     def find_label(self, pid: int, prefix: str, max_visit: int = 4000) -> str | None:
-        if prefix == "Messages in chat with " and self.s.open_chat:
-            return prefix + self.s.open_chat
+        # Like the real app, the reaction picker and attachment preview hide the chat header.
+        if prefix == "Messages in chat with " and self.s.open_chat and not (self.s.picker or self.s.preview):
+            return prefix + _header(self.s.open_chat)
         return None
 
     # -------------------------------------------------- elements
@@ -332,3 +333,7 @@ class FakeMac:
 
     def pasteboard_set_file(self, path: str) -> None:
         self.s.clipboard = [{"public.file-url": path}]
+
+
+def _header(row: str) -> str:
+    return "You" if row.endswith("(You)") else row

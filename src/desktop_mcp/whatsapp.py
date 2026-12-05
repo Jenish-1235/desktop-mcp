@@ -11,7 +11,7 @@ import time
 
 from . import core, guard, macos
 from .guard import WHATSAPP, GuardError
-from .wa_parse import SYNC_PAUSED, chat_rows, name_part, parse_message, pick_chat, section
+from .wa_parse import SYNC_PAUSED, chat_rows, header_name, name_part, parse_message, pick_chat, section
 
 TREE_NODES = 900
 MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -91,7 +91,7 @@ def open_chat(name: str) -> str:
             raise GuardError(f"Could not open the chat {match.name!r}.")
         time.sleep(cfg.click_delay)
         _close_search(pid)
-        want = match.name
+        want = header_name(match.name)
 
     opened = current_chat(pid)
     if opened != want:
@@ -198,6 +198,7 @@ def _base_emoji(s: str) -> str:
 def react_last(name: str, emoji: str) -> str:
     opened = open_chat(name)
     pid = core.target(WHATSAPP)
+    chat = current_chat(pid)  # the picker hides the chat header, so read it first
     core.press_menu(WHATSAPP, pid, ["Chat", "React to Last Message"])
     _, nodes = _wait(pid, lambda ns: any(n.role == "AXButton" and name_part(n.label) == "Add custom reaction" for n in ns))
     buttons = [n for n in nodes if n.role == "AXButton" and name_part(n.label)
@@ -209,14 +210,14 @@ def react_last(name: str, emoji: str) -> str:
             f"{emoji} isn't in the quick reactions. Available: {' '.join(name_part(b.label) for b in buttons)}"
         )
     try:
-        core.approve_send(WHATSAPP, pid, f"react {name_part(pick.label)} to the last message", name_part(pick.label), exact=True)
+        core.approve_send(WHATSAPP, pid, f"react {name_part(pick.label)} to the last message", name_part(pick.label), exact=True, chat=chat)
     except GuardError:
         macos.press_key("escape", [])
         raise
     core.bring_front(WHATSAPP, pid)
     if not macos.press(pick.element):
         raise GuardError("Pressing the reaction failed.")
-    guard.log_action("react", bundle_id=WHATSAPP, chat=current_chat(pid), emoji=name_part(pick.label))
+    guard.log_action("react", bundle_id=WHATSAPP, chat=chat, emoji=name_part(pick.label))
     return f"{opened} Reacted {name_part(pick.label)} to the last message."
 
 
@@ -229,6 +230,7 @@ def send_file(name: str, path: str, caption: str = "") -> str:
         raise GuardError(f"{os.path.basename(path)} is {size // (1024 * 1024)} MB; refusing files over 100 MB.")
     opened = open_chat(name)
     pid = core.target(WHATSAPP)
+    chat = current_chat(pid)  # the preview hides the chat header, so read it first
     box = _compose(_tree(pid))
     if box is None:
         raise GuardError("Could not find the message box in this chat.")
@@ -264,12 +266,19 @@ def send_file(name: str, path: str, caption: str = "") -> str:
             if field is None:
                 raise GuardError("No caption field in the preview.")
             macos.press(field.element)
-            time.sleep(0.3)
+            # The preview appears before focus settles in it; wait for the caption field itself.
+            deadline = time.monotonic() + 3.0
+            while not macos.same_element(macos.focused_text_field(pid), field.element):
+                if time.monotonic() > deadline:
+                    raise GuardError("The caption field didn't take focus; cancelled.")
+                time.sleep(0.1)
+            time.sleep(0.2)
             core.type_into_focused(WHATSAPP, pid, caption, submit=False)
             if not guard.same_text(macos.field_text(field.element), caption):
                 raise GuardError("The caption didn't come out exactly; cancelled.")
         what = f"send the file {os.path.basename(path)}" + (f" with caption {caption!r}" if caption else "")
-        core.approve_send(WHATSAPP, pid, what, f"[file] {os.path.basename(path)}\n{caption}".strip(), exact=True)
+        core.approve_send(WHATSAPP, pid, what, f"[file] {os.path.basename(path)}\n{caption}".strip(), exact=True,
+                          chat=chat)
         core.bring_front(WHATSAPP, pid)
         send_btn = _find(_tree(pid), "AXButton", "Send")
         if send_btn is None or not macos.press(send_btn.element):

@@ -134,7 +134,8 @@ def ui_tree(bundle_id: str, max_nodes: int = 300) -> str:
             ref = f"{prefix}-{n.ref}"
             _refs[ref] = (bundle_id, pid, n)
             flags = ("" if n.enabled else " disabled") + (" focused" if n.focused else "")
-            label = f' "{n.label}"' if n.label else ""
+            shown = n.label if len(n.label) <= 120 else n.label[:119] + "…"
+            label = f' "{shown}"' if n.label else ""
             lines.append(
                 f"{'  ' * n.depth}[{ref}] {n.role.removeprefix('AX')}{label}{_fmt_frame(n.frame, win)}{flags}"
             )

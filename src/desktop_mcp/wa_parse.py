@@ -39,6 +39,12 @@ def row_name(label: str) -> str:
     return _UNREAD.sub("", name_part(label))
 
 
+def header_name(row: str) -> str:
+    """The name WhatsApp shows in the open chat's header for a chat-list row. They differ only for
+    your own chat: the row reads "My notes (You)", the header (and trusted list) just "You"."""
+    return "You" if row.endswith("(You)") else row
+
+
 def section(nodes: Sequence[NodeLike], group_label: str) -> list[NodeLike]:
     """Descendants of the first node whose name is `group_label` (flat DFS list with depths)."""
     for i, n in enumerate(nodes):
@@ -73,7 +79,7 @@ def pick_chat(rows: Sequence[tuple[str, NodeLike]], wanted: str) -> tuple[Match 
         if name not in seen:
             seen.add(name)
             names.append(name)
-    exact = [(n, node) for n, node in rows if n == want]
+    exact = [(n, node) for n, node in rows if want in (n, header_name(n))]
     if len(exact) == 1:
         return Match(*exact[0]), []
     if len(exact) > 1:  # two different chats share this exact name: ask, never guess
@@ -105,9 +111,12 @@ _PATTERNS = [
     (re.compile(rf"^Your message, (?P<text>.*), (?P<time>{TIME}), Sent to .*$"), "You"),
     (re.compile(rf"^message, (?P<text>.*), (?P<time>{TIME}), Received from (?P<sender>.*?)(?:, .*)?$"), None),
     (re.compile(rf"^Message from (?P<sender>.+?), (?P<text>.*), (?P<time>{TIME}), Received in .*$"), None),
-    (re.compile(rf"^Your (?P<text>[A-Za-z ]+?)(?: with: .*?)?, (?P<time>{TIME}), Sent to .*$"), "You"),
+    (re.compile(rf"^Your (?P<text>[A-Za-z ]+?)(?: with: .*?)?(?:, (?P<caption>.*?))?, (?P<time>{TIME}), Sent to .*$"), "You"),
     (re.compile(rf"^(?P<text>.+?) from (?P<sender>.+?), (?P<time>{TIME}), Received in .*$"), None),
 ]
+_VOICE = re.compile(
+    rf"^(?:Your voice message|Voice message from (?P<sender>.+?)), Duration: (?P<dur>[^,]+), (?P<time>{TIME})(?:, .*)?$"
+)
 _ANY_TIME = re.compile(rf"^(?P<text>.*), (?P<time>{TIME})(?:, .*)?$")
 
 
@@ -120,6 +129,10 @@ def parse_message(label: str) -> Message | None:
     forwarded = s.startswith("Forwarded. ")
     if forwarded:
         s = s[len("Forwarded. "):]
+    m = _VOICE.match(s)
+    if m:
+        return Message(m.group("sender") or "You", f"[voice message, {m.group('dur')}]",
+                       m.group("time"), reply_to, forwarded)
     for pattern, fixed_sender in _PATTERNS:
         m = pattern.match(s)
         if m:
@@ -127,6 +140,8 @@ def parse_message(label: str) -> Message | None:
             text = m.group("text")
             if fixed_sender == "You" and pattern is _PATTERNS[3][0]:
                 text = f"[{text}]"  # e.g. "[Sticker]", "[photo]"
+                if m.group("caption"):
+                    text += " " + m.group("caption")
             return Message(sender, text, m.group("time"), reply_to, forwarded)
     m = _ANY_TIME.match(s)
     if m:

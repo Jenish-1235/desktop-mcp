@@ -120,7 +120,9 @@ def confirm(bundle_id: str, what: str, shown: str | None = None) -> None:
     ok = guard.confirm(f"Claude wants to {what} in {bundle_id}.\n\n{heading}\n{shown or '(none)'}")
     guard.log_action("confirm", bundle_id=bundle_id, what=what, approved=ok)
     if not ok:
-        raise GuardError(f"The user denied: {what}. Stop and check with them.")
+        raise GuardError(
+            f"The user denied (or didn't answer within 60s): {what}. Stop and check with them."
+        )
     _typed[bundle_id] = ""
 
 
@@ -131,10 +133,12 @@ def open_chat_name(bundle_id: str, pid: int) -> str | None:
     return label[len(guard.WHATSAPP_CHAT_PREFIX):] if label else None
 
 
-def approve_send(bundle_id: str, pid: int, what: str, shown: str, exact: bool) -> str | None:
+def approve_send(bundle_id: str, pid: int, what: str, shown: str, exact: bool,
+                 chat: str | None = None) -> str | None:
     """Auto-approve only when the WhatsApp chat is trusted AND `exact` (what will go out is exactly
-    what Claude intended); otherwise ask the user, showing the real content. Returns the chat."""
-    chat = open_chat_name(bundle_id, pid)
+    what Claude intended); otherwise ask the user, showing the real content. Returns the chat.
+    Pass `chat` when a picker or preview is covering the chat header (read it before opening those)."""
+    chat = chat or open_chat_name(bundle_id, pid)
     if exact and guard.is_trusted_chat(bundle_id, chat, guard.load_config()):
         guard.log_action("auto_approved", bundle_id=bundle_id, chat=chat, what=what, text=shown)
         _typed[bundle_id] = ""
